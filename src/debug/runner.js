@@ -57,10 +57,17 @@ export async function run(source, input, onStatus, mode = 'debug') {
       .split(/\n\s+at (?:https?:|blob:|decorateException|wasm-function)/)[0]
       .replaceAll('Main.java', mainClass.split('.').pop() + '.java')
       .trim()
-    if (/^\(could not fetch message\)(?:\s*\nError)?$/i.test(error) || error === 'Error') {
-      error = /\/\s*0\b/.test(source)
-        ? 'ArithmeticException: / by zero'
-        : 'Runtime error: an uncaught Java exception occurred.'
+    const last = frames.at(-1)
+    if (last?.action === 'uncaught' && last.fault) {
+      const { type, message, line } = last.fault
+      error = type + (message ? ': ' + message : '') + (line ? ' (line ' + line + ')' : '')
+    } else if (/^\(could not fetch message\)|^Error$/i.test(error)) {
+      error = 'Runtime error: an uncaught Java exception occurred.'
+    }
+    // A WebAssembly trap can leave the compiler worker unusable for its next run.
+    if (!result.ok && result.runMs != null) {
+      runtime.destroy()
+      runtime = null
     }
     error = error.slice(0, 5000)
     if (output.length > 50000) {

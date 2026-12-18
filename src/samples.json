@@ -1098,6 +1098,12 @@
         "code": "Node(int val) { this.val = val; }",
         "scope": [],
         "phase": "",
+        "owner": "Node",
+        "constructorCall": true,
+        "caller": {
+          "line": 9,
+          "code": "Node root = new Node(8);"
+        },
         "action": "call",
         "calls": [
           "main",
@@ -1209,6 +1215,12 @@
         "code": "Node(int val) { this.val = val; }",
         "scope": [],
         "phase": "",
+        "owner": "Node",
+        "constructorCall": true,
+        "caller": {
+          "line": 10,
+          "code": "root.left = new Node(3);"
+        },
         "action": "call",
         "calls": [
           "main",
@@ -1333,6 +1345,12 @@
         "code": "Node(int val) { this.val = val; }",
         "scope": [],
         "phase": "",
+        "owner": "Node",
+        "constructorCall": true,
+        "caller": {
+          "line": 11,
+          "code": "root.right = new Node(10);"
+        },
         "action": "call",
         "calls": [
           "main",
@@ -1470,6 +1488,12 @@
         "code": "Node(int val) { this.val = val; }",
         "scope": [],
         "phase": "",
+        "owner": "Node",
+        "constructorCall": true,
+        "caller": {
+          "line": 12,
+          "code": "root.left.left = new Node(1);"
+        },
         "action": "call",
         "calls": [
           "main",
@@ -1620,6 +1644,12 @@
         "code": "Node(int val) { this.val = val; }",
         "scope": [],
         "phase": "",
+        "owner": "Node",
+        "constructorCall": true,
+        "caller": {
+          "line": 13,
+          "code": "root.left.right = new Node(6);"
+        },
         "action": "call",
         "calls": [
           "main",
@@ -1783,6 +1813,12 @@
         "code": "Node(int val) { this.val = val; }",
         "scope": [],
         "phase": "",
+        "owner": "Node",
+        "constructorCall": true,
+        "caller": {
+          "line": 14,
+          "code": "root.right.right = new Node(14);"
+        },
         "action": "call",
         "calls": [
           "main",
@@ -4684,6 +4720,12 @@
         "code": "static int factorial(int n) {\n        if (n <= 1) return 1;\n        int smaller = factorial(n - 1);\n        return n * smaller;\n    }",
         "scope": [],
         "phase": "",
+        "owner": "Main",
+        "constructorCall": false,
+        "caller": {
+          "line": 9,
+          "code": "int answer = factorial(5);"
+        },
         "action": "call",
         "calls": [
           "main",
@@ -4724,6 +4766,12 @@
         "code": "static int factorial(int n) {\n        if (n <= 1) return 1;\n        int smaller = factorial(n - 1);\n        return n * smaller;\n    }",
         "scope": [],
         "phase": "",
+        "owner": "Main",
+        "constructorCall": false,
+        "caller": {
+          "line": 4,
+          "code": "int smaller = factorial(n - 1);"
+        },
         "action": "call",
         "calls": [
           "main",
@@ -4766,6 +4814,12 @@
         "code": "static int factorial(int n) {\n        if (n <= 1) return 1;\n        int smaller = factorial(n - 1);\n        return n * smaller;\n    }",
         "scope": [],
         "phase": "",
+        "owner": "Main",
+        "constructorCall": false,
+        "caller": {
+          "line": 4,
+          "code": "int smaller = factorial(n - 1);"
+        },
         "action": "call",
         "calls": [
           "main",
@@ -4810,6 +4864,12 @@
         "code": "static int factorial(int n) {\n        if (n <= 1) return 1;\n        int smaller = factorial(n - 1);\n        return n * smaller;\n    }",
         "scope": [],
         "phase": "",
+        "owner": "Main",
+        "constructorCall": false,
+        "caller": {
+          "line": 4,
+          "code": "int smaller = factorial(n - 1);"
+        },
         "action": "call",
         "calls": [
           "main",
@@ -4856,6 +4916,12 @@
         "code": "static int factorial(int n) {\n        if (n <= 1) return 1;\n        int smaller = factorial(n - 1);\n        return n * smaller;\n    }",
         "scope": [],
         "phase": "",
+        "owner": "Main",
+        "constructorCall": false,
+        "caller": {
+          "line": 4,
+          "code": "int smaller = factorial(n - 1);"
+        },
         "action": "call",
         "calls": [
           "main",

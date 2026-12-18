@@ -107,6 +107,12 @@ try {
   assert.match(await text('.message'), /3 × 2 = 6/)
   assert.equal(await text('.output'), expected)
   await shot('desk')
+  const io = page.locator('.divider.io')
+  const widthBefore = (await bounds('.output')).width
+  await io.press('ArrowLeft')
+  assert.ok((await bounds('.output')).width < widthBefore)
+  assert.match(await text('.message'), /3 × 2 = 6/)
+  await io.press('Enter')
   await button('Previous step').click()
   assert.equal(await text('.cell.lit'), '3')
   await button('Last step').click()
@@ -243,6 +249,87 @@ try {
   )
   assert.deepEqual(await page.locator('.scalar strong').allTextContents(), ['-1000000', '6'])
   await shot('mixed')
+  await edit(`int[][] grid = {{1,2},{3,4}};
+int col = 1;
+grid[0][col] = 9;
+System.out.println(grid[0][col]);`)
+  assert.equal((await exec()).trim(), '9')
+  const grid = await bounds('.matrixSlot')
+  assert.ok(grid.width < 240 && grid.height < 170)
+  await button('Next step').click()
+  await button('Next step').click()
+  assert.deepEqual(await bounds('.matrixSlot'), grid)
+  assert.equal(await text('.matrix .lit'), '9')
+  assert.match(await text('.message'), /2 → 9/)
+  assert.match(await text('.matrixSlot .scalarName'), /grid/)
+  await shot('matrix2')
+  for (const [selector, target, dx, dy] of [
+    ['.split', '.leftPanel', 70, 0],
+    ['.editor', '.code', 0, -60],
+    ['.visual', '.stage', 0, -50],
+  ]) {
+    const handle = page.locator('.divider' + selector)
+    const box = await handle.boundingBox()
+    const before = await bounds(target)
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx, y + dy, { steps: 6 })
+    await page.mouse.up()
+    const after = await bounds(target)
+    assert.ok(
+      Math.abs((dx ? after.width - before.width : after.height - before.height) - (dx || dy)) < 3,
+      selector,
+    )
+    await handle.dblclick()
+    assert.deepEqual(await bounds(target), before)
+  }
+  await edit(`class Animal {
+    void speak() { System.out.println("Animal"); }
+}
+class Dog extends Animal {
+    @Override
+    void speak() { System.out.println("Woof"); }
+}
+class Main {
+    public static void main(String[] args) {
+        Animal pet = new Dog();
+        pet.speak();
+    }
+}`)
+  assert.equal((await exec()).trim(), 'Woof')
+  assert.deepEqual(await page.locator('.flow strong').allTextContents(), ['Animal pet', 'Dog'])
+  await button('Next step').click()
+  assert.deepEqual(await page.locator('.flow strong').allTextContents(), [
+    'Animal pet',
+    'Dog',
+    'Dog.speak()',
+  ])
+  assert.match(await text('.message'), /Dog.speak/)
+  assert.equal(await text('.line'), 'Ln 6')
+  await shot('dispatch')
+  await button('Last step').click()
+  assert.match(await text('.flow'), /Dog.speak/)
+  await edit(`class Main {
+    static int divide(int n) {
+        return 10 / n;
+    }
+    public static void main(String[] args) {
+        try {
+            System.out.println(divide(0));
+        } catch (ArithmeticException e) {
+            System.err.println("Caught " + e.getMessage());
+        } finally {
+            System.out.println("Done");
+        }
+    }
+}`)
+  assert.equal((await exec()).trim(), 'Caught / by zero\nDone')
+  for (let i = 0; i < 4; i++) await button('Next step').click()
+  assert.match(await text('.flow'), /Line 3/)
+  assert.match(await text('.message'), /catch/)
+  await shot('catch')
   await edit('int x = 10 / 0;')
   const divZero = await exec('Debug')
   assert.match(divZero, /ArithmeticException|Division by zero/i)

@@ -77,3 +77,47 @@ test('long email links stop at a whole character, with the full report available
     assert.ok(!body.includes('\uFFFD'))
   }
 })
+
+test('an inherited method distinguishes the declared type, object and implementation', () => {
+  const pet = { name: 'pet', type: 'Animal', value: 0 }
+  const heap = [['object', 'Poodle', [], 0]]
+  const caller = frame([pet], heap)
+  const entry = {
+    ...frame([{ name: 'this', type: 'Dog', value: 0 }], heap),
+    calls: ['main', 'speak'],
+    action: 'call',
+    owner: 'Dog',
+    caller: { code: 'pet.speak();', line: 8 },
+  }
+  const views = planMemory([caller, entry, { ...entry, action: 'execute' }, caller, caller])
+  assert.deepEqual(
+    views[1].flow.nodes.map(([, v]) => v),
+    ['Animal pet', 'Poodle', 'Dog.speak()'],
+  )
+  assert.deepEqual(views[2].methods, ['main()', 'Dog.speak()'])
+  assert.equal(views[3].returning, true)
+  assert.equal(views[4].flow, undefined)
+})
+
+test('ragged arrays reserve the widest cell and report the exact edit', () => {
+  const grid = { name: 'grid', type: 'int[][]', value: 0 }
+  const snapshot = (value) => ({
+    ...frame(
+      [grid],
+      [
+        ['array', 'int[][]', [1, 2], 2],
+        ['array', 'int[]', ['1'], 1],
+        ['array', 'int[]', ['2', value], 2],
+      ],
+    ),
+    code: 'grid[1][1] = 12345;',
+    action: 'execute',
+  })
+  const a = snapshot('3'),
+    b = snapshot('12345')
+  const [first, last] = planMemory([a, b])
+  assert.equal(first.slots[0].slot, last.slots[0].slot)
+  assert.equal(first.slots[0].slot.columns, 2)
+  assert.equal(first.slots[0].slot.chars, 5)
+  assert.match(explain('', b, a, ''), /row 1, column 1 · 3 → 12345/)
+})

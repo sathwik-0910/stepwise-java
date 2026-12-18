@@ -39,6 +39,22 @@ export function summary(frame, ref) {
       .join(', ')
     return (o.type || 'Object') + ' { ' + preview + (props.length > 4 ? ', …' : '') + ' }'
   }
+  if (o.kind === 'array' && o.items.some((r) => obj(frame, r)?.kind === 'array')) {
+    const rows = o.items.slice(0, 6).map((r) => {
+      const row = obj(frame, r)
+      if (row?.kind !== 'array') return label(frame, r)
+      return (
+        '[' +
+        row.items
+          .slice(0, 6)
+          .map((c) => label(frame, c))
+          .join(', ') +
+        (row.size > 6 ? ', …' : '') +
+        ']'
+      )
+    })
+    return '[' + rows.join(', ') + (o.size > 6 ? ', …' : '') + ']'
+  }
   const map = o.kind === 'map'
   const values = map
     ? pairs(o.items).map(([k, v]) => label(frame, k) + ' → ' + label(frame, v))
@@ -147,6 +163,41 @@ export function activeIndex(frame, v, prior) {
   const index = Number(pointer?.value ?? (expression && /^\d+$/.test(expression) ? expression : delta))
   return index >= 0 && index < values.length ? { index, name: pointer?.name } : null
 }
+export function dimensions(frame, data) {
+  const lengths = data.items.map((r) => obj(frame, r)?.size)
+  return lengths.length &&
+    lengths[0] != null &&
+    lengths.every((n) => n === lengths[0]) &&
+    lengths.length === data.size
+    ? data.size + ' × ' + lengths[0]
+    : data.size + ' rows'
+}
+
+export function matrixPosition(frame, v, prior) {
+  const rows = obj(frame, v.value)?.items
+  const before = obj(prior, prior?.vars.find((a) => a.name === v.name)?.value)
+  if (!rows || !before) return
+  for (const [i, ref] of rows.entries()) {
+    const now = obj(frame, ref)?.items
+    const was = obj(prior, before.items[i])?.items
+    if (!now || !was) continue
+    const j = now.findIndex((r, j) => label(frame, r) !== label(prior, was[j]))
+    if (j >= 0 && j < was.length) return { i, j, from: label(prior, was[j]), to: label(frame, now[j]) }
+  }
+  const pattern = new RegExp(
+    '(?:^|[^\\w$])' +
+      v.name.replaceAll('$', '\\$') +
+      '\\s*\\[\\s*([\\w$]+)\\s*\\]\\s*\\[\\s*([\\w$]+)\\s*\\]',
+  )
+  const match = frame.code?.match(pattern)
+  if (!match) return
+  const [i, j] = match
+    .slice(1)
+    .map((key) => Number(prior.vars.find((a) => a.name === key)?.value ?? key))
+  const row = obj(frame, rows[i])
+  if (row && j >= 0 && j < row.items.length) return { i, j, to: label(frame, row.items[j]) }
+}
+
 export function chain(frame, root) {
   const seen = new Map(),
     values = []
@@ -274,7 +325,7 @@ function calculation(code, prior, result) {
   return [left, symbol, right, '=', result].join(' ')
 }
 
-export function explain(source, frame, prior, output, priorStep = prior) {
+export function explain(source, frame, prior, output, priorStep = prior, view) {
   if (!frame) return 'Run or debug your code to inspect its values.'
   const { action, line, vars } = frame
   const code = frame.code || source.split('\n')[line - 1]?.trim() || ''
@@ -292,6 +343,18 @@ export function explain(source, frame, prior, output, priorStep = prior) {
       (frame.phase ? (action === 'false' ? ' · the loop ends' : ' · run the loop body') : '')
     )
   }
+  if (action === 'try')
+    return 'Java enters the try block. If an exception occurs, Java looks for a matching catch.'
+  if (action === 'finally') return 'Java runs this block before leaving try, even after an exception.'
+  if (frame.fault) {
+    const { line, type, message } = frame.fault
+    const reason = type + (line ? ' on line ' + line : '')
+    if (action === 'catch') return reason + ' → Java runs this catch block.'
+    if (action === 'uncaught') return reason + ' → No handler caught it. The program stops.'
+    return reason + (message ? ' · ' + message : '') + ' → Java looks for a handler.'
+  }
+  if (action === 'declare' && view?.flow?.note && !view.flow.name) return view.flow.note
+  if (action === 'call' && view?.flow?.note) return view.flow.note
   if (action === 'call') return 'Entered ' + frame.calls.at(-1) + '().'
   if (action === 'return') return 'Returning from ' + frame.calls.at(-1) + '().'
   if (action === 'loop') return 'Started the next iteration.'
@@ -313,6 +376,34 @@ export function explain(source, frame, prior, output, priorStep = prior) {
   if (array) {
     const now = obj(frame, array.value)
     const old = obj(prior, prior?.vars.find((v) => v.name === array.name)?.value)
+    if (diagramKind(frame, array) === 'matrix') {
+      if (!old)
+        return (
+          'Created ' +
+          array.name +
+          ' (' +
+          dimensions(frame, now) +
+          '). Read each cell as [row][column], starting at 0.'
+        )
+      const cell = matrixPosition(frame, array, prior)
+      if (cell?.from != null)
+        return (
+          array.name +
+          '[' +
+          cell.i +
+          '][' +
+          cell.j +
+          '] · row ' +
+          cell.i +
+          ', column ' +
+          cell.j +
+          ' · ' +
+          cell.from +
+          ' → ' +
+          cell.to
+        )
+      return 'Updated ' + array.name + ' (' + dimensions(frame, now) + ').'
+    }
     if (!old && action === 'declare')
       return (
         'Created array ' +
@@ -326,7 +417,7 @@ export function explain(source, frame, prior, output, priorStep = prior) {
     if (old && position) {
       const i = position.index
       const math = calculation(code, prior, now.items[i])
-      if (math) return math + '. Store the result in ' + array.name + '[' + i + '].'
+      if (math) return math + ' → Store the result in ' + array.name + '[' + i + '].'
       if (now.items[i] !== old.items[i] || /next\w*\(/.test(code)) {
         return (
           array.name +
@@ -371,13 +462,14 @@ export function explain(source, frame, prior, output, priorStep = prior) {
     const data = obj(frame, value)
     if (!data) {
       const math = calculation(code, prior, value)
-      if (math) return math + '. Store ' + value + ' in ' + name + '.'
+      if (math) return math + ' → Store ' + value + ' in ' + name + '.'
       if (!before) return 'Create a box named ' + name + ' and put ' + value + ' in it.'
-      return 'Change ' + name + ' from ' + summary(prior, before.value) + ' to ' + value + '.'
+      return 'Change ' + name + ' · ' + summary(prior, before.value) + ' → ' + value
     }
     if (data.type === 'Scanner') return 'Create ' + name + ' to read values from Input.'
     if (!before) return 'Create ' + name + ' (' + data.type + ').'
   }
   if (changes.length) return changes.map((v) => v.name + ' = ' + summary(frame, v.value)).join('   ·   ')
+  if (view?.returning) return view.flow.name + ' → back to ' + frame.calls.at(-1) + '().'
   return code
 }

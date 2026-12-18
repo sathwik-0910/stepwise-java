@@ -65,6 +65,31 @@ System.out.println("position=" + p);`,
     output: 'bad value\ndone',
   },
   {
+    title: 'Constant zero, Java exception identity and ordered stderr',
+    source: `try {
+    int n = 10 / 0;
+    System.out.println(n);
+} catch (ArithmeticException e) {
+    System.err.println("caught " + e);
+} finally {
+    System.out.println("end");
+}`,
+    output: 'caught java.lang.ArithmeticException: / by zero\nend',
+  },
+  {
+    title: 'Array, null and remainder checks execute their handlers once',
+    source: `int[] a = {7};
+int i = 1;
+try { System.out.println(a[i++]); }
+catch (ArrayIndexOutOfBoundsException e) { System.out.println("bad index " + i); }
+try { String s = null; System.out.println(s.length()); }
+catch (NullPointerException e) { System.out.println("null"); }
+try { System.out.println(4 % 0); }
+catch (ArithmeticException e) { System.out.println(e.getMessage()); }
+System.out.println(5.0 / 0);`,
+    output: 'bad index 2\nnull\n/ by zero\nInfinity',
+  },
+  {
     title: 'Streams and block lambdas',
     source: `import java.util.*;
 List<Integer> numbers = Arrays.asList(1,2,3);

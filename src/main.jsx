@@ -34,6 +34,7 @@ import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
 import './style.css'
 import Editor from './Editor'
+import Divider from './Divider'
 import Diagram, { StepCue } from './Diagram'
 import { changed, diagramKind, explain, names, pick, summary } from './debug/model'
 import { planMemory } from './debug/layout'
@@ -121,7 +122,12 @@ function Help({ close }) {
         <p>
           All active variables in your current scope appear together as separate boxes so you can see
           every value created or updated on each step. Click any box or table row to inspect a data
-          structure. Each numbered button jumps to a loop iteration.
+          structure. Each numbered button jumps to a loop iteration. Arrows show the object and method
+          Java actually uses, or where an exception goes.
+        </p>
+        <p>
+          Drag the handles between panels to resize them. Double-click a handle to reset it. You can also
+          focus a handle and use the arrow keys or Enter.
         </p>
         <div className="shortcut">
           <span>Run</span>
@@ -335,7 +341,7 @@ function Workspace({ fontSize, resize, help, report, snapshotRef }) {
   const problemLine = Number(error?.match(/\.java:(\d+)/)?.[1])
   const file =
     (source.match(/\bpublic\s+(?:(?:final|abstract)\s+)?class\s+(\w+)/)?.[1] || 'Main') + '.java'
-  const note = explain(source, frame, memory?.previous, output, prior)
+  const note = explain(source, frame, memory?.previous, output, prior, memory)
   const printed = to > from && from < output.length
   function update(values) {
     const next = { ...draft, ...values }
@@ -422,7 +428,8 @@ function Workspace({ fontSize, resize, help, report, snapshotRef }) {
         setPlaying(false)
         setConfirming(false)
       }
-      if (e.target.isContentEditable || e.target.closest('input,select,textarea')) return
+      if (e.target.isContentEditable || e.target.closest('input,select,textarea,[role="separator"]'))
+        return
       if (e.key === 'ArrowLeft') jump(index - 1)
       if (e.key === 'ArrowRight') jump(index + 1)
     }
@@ -566,6 +573,7 @@ function Workspace({ fontSize, resize, help, report, snapshotRef }) {
             onJump={goToLine}
             fontSize={fontSize}
           />
+          <Divider id="editor" label="Resize editor and output" initial={68} min={32} max={84} />
           <div className={'consoleGrid' + (hint ? ' withInput' : '')}>
             <div className="bar consoleBar">
               <Terminal />
@@ -583,6 +591,7 @@ function Workspace({ fontSize, resize, help, report, snapshotRef }) {
             </div>
             {hint && (
               <>
+                <Divider id="io" label="Resize output and input" vertical initial={55} />
                 <label htmlFor="stdin" className="bar inputLabel">
                   <strong>Input</strong>
                   <small>{hint.label}</small>
@@ -643,7 +652,9 @@ function Workspace({ fontSize, resize, help, report, snapshotRef }) {
               )}
             </div>
           </div>
+          <Divider id="consoleSize" label="Resize console height" initial={22} min={15} max={65} />
         </section>
+        <Divider id="split" label="Resize editor and visualizer" vertical initial={51} />
         <section className="rightPanel">
           <div className="bar vizBar">
             <Box />
@@ -683,6 +694,7 @@ function Workspace({ fontSize, resize, help, report, snapshotRef }) {
               )}
             </div>
           </div>
+          <Divider id="visual" label="Resize visualizer and variables" initial={68} min={38} max={84} />
           <div className="bar tabs">
             <button aria-pressed={panel === 'vars'} onClick={() => setPanel('vars')}>
               <ListTree />
@@ -735,11 +747,12 @@ function Workspace({ fontSize, resize, help, report, snapshotRef }) {
                 <p className="muted">No variables in scope.</p>
               )
             ) : frame?.calls.length ? (
-              [...frame.calls].reverse().map((name, i) => (
+              [...memory.methods].reverse().map((name, i) => (
                 <div key={i} className="call">
                   <span>{frame.calls.length - i - 1}</span>
                   <Code2 />
-                  {name}(){i === 0 && <small>Line {frame.line}</small>}
+                  {name}
+                  {i === 0 && <small>Line {frame.line}</small>}
                 </div>
               ))
             ) : (

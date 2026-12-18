@@ -2,6 +2,8 @@ import React, { useId, useLayoutEffect, useRef } from 'react'
 import { ArrowRight, ArrowLeft, Braces } from 'lucide-react'
 import {
   activeIndex,
+  matrixPosition,
+  dimensions,
   changed,
   diagramKind,
   fields,
@@ -52,7 +54,7 @@ function Network({ frame, value, mode }) {
           orient="auto"
           markerUnits="userSpaceOnUse"
         >
-          <path d="M0 0L7 3.5L0 7Z" fill="#899b97" />
+          <path d="M0 0L7 3.5L0 7Z" fill="#b69fcd" />
         </marker>
       </defs>
       {edges.map(({ a, b, tag }, i) => {
@@ -82,7 +84,7 @@ function Network({ frame, value, mode }) {
         return (
           <g key={i}>
             <path
-              stroke="#72827f"
+              stroke="#9678b6"
               d={path}
               strokeWidth={1.5}
               fill="none"
@@ -102,10 +104,10 @@ function Network({ frame, value, mode }) {
           <circle
             r={23}
             strokeWidth={1.7}
-            stroke={i === 0 ? '#9dcab5' : '#586965'}
-            fill={i === 0 ? '#2b443a' : '#212928'}
+            stroke={i === 0 ? '#f1c471' : '#7d639c'}
+            fill={i === 0 ? '#49306c' : '#20192f'}
           />
-          <text textAnchor="middle" dy=".34em" fontSize={value.length > 3 ? 11 : 15} fill="#e1ece9">
+          <text textAnchor="middle" dy=".34em" fontSize={value.length > 3 ? 11 : 15} fill="#f3e9ff">
             {value.length > 5 ? value.slice(0, 4) + '…' : value}
           </text>
         </g>
@@ -167,7 +169,18 @@ export function StepCue({ frame, note, printed }) {
       : 'No'
     : printed
       ? 'Output'
-      : ['call', 'return', 'break', 'throw', 'continue'].includes(action)
+      : [
+            'call',
+            'return',
+            'break',
+            'throw',
+            'continue',
+            'try',
+            'catch',
+            'finally',
+            'uncaught',
+            'fault',
+          ].includes(action)
         ? action
         : ''
   return (
@@ -180,7 +193,7 @@ export function StepCue({ frame, note, printed }) {
   )
 }
 
-function ScalarBox({ frame, prior, item, focused, onSelect }) {
+function ScalarBox({ frame, prior, item, slot, focused, onSelect }) {
   const data = obj(frame, item.value)
   const val = data?.type === 'Scanner' ? 'Input' : data?.type || label(frame, item.value)
   const { state, badge, prevText } = statusOf(frame, prior, item)
@@ -190,7 +203,7 @@ function ScalarBox({ frame, prior, item, focused, onSelect }) {
       type="button"
       data-variable={item.name}
       aria-pressed={focused}
-      className={'scalar ' + state + (focused ? ' focused' : '')}
+      className={'scalar ' + (slot.wide ? 'wide ' : '') + state + (focused ? ' focused' : '')}
       onClick={() => onSelect(item.name)}
       title={item.name + ' (' + item.type + ') = ' + val + (was ? ' (previously ' + prevText + ')' : '')}
     >
@@ -220,18 +233,21 @@ function TraceDiagram({ frame, prior, v, mode }) {
   if (!o.items.length) return <Empty text={v.name + ' is empty'} />
   if (mode === 'map') return <Rows rows={pairs(o.items).map((p) => p.map((r) => summary(frame, r)))} />
   if (mode === 'matrix') {
-    const before = obj(prior, prior?.vars.find((a) => a.name === v.name)?.value)
+    const focus = matrixPosition(frame, v, prior)
+    const cols = Math.max(0, ...o.items.map((ref) => obj(frame, ref)?.items.length ?? 1))
     return (
-      <div className="matrix">
+      <div className="matrix" role="group" aria-label={v.name + ' by row and column'}>
+        <div className="sequence heading">
+          <small title="Row / column">↘</small>
+          {Array.from({ length: cols }, (_, i) => (
+            <span key={i}>{i}</span>
+          ))}
+        </div>
         {o.items.map((ref, i) => (
           <div className="sequence" key={i}>
             <small>{i}</small>
             {(obj(frame, ref)?.items || [ref]).map((r, j) => (
-              <Cell
-                key={j}
-                value={label(frame, r)}
-                active={!!before && r !== obj(prior, before.items[i])?.items[j]}
-              />
+              <Cell key={j} value={label(frame, r)} active={focus?.i === i && focus.j === j} />
             ))}
           </div>
         ))}
@@ -308,10 +324,19 @@ function Structure({ item, slot, frame, prior, focused, onSelect }) {
     if (!cell || state === 'idle') return
     const bounds = area.getBoundingClientRect(),
       active = cell.getBoundingClientRect()
+    if (mode === 'matrix') {
+      if (active.top < bounds.top + 20) area.scrollTop += active.top - bounds.top - 24
+      else if (active.bottom > bounds.bottom) area.scrollTop += active.bottom - bounds.bottom + 6
+    }
     if (active.left < bounds.left) area.scrollLeft += active.left - bounds.left - 8
     else if (active.right > bounds.right) area.scrollLeft += active.right - bounds.right + 8
   }, [frame, mode, state])
-  const style = { '--stackRows': Math.min(4, Math.max(1, slot.size)), '--cellText': slot.chars + 'ch' }
+  const style = {
+    '--rows': Math.max(1, Math.min(6, slot.size)),
+    '--cols': slot.columns || 1,
+    '--stackRows': Math.min(4, Math.max(1, slot.size)),
+    '--cellText': slot.chars + 'ch',
+  }
   if (!item)
     return (
       <div aria-hidden="true" className={'structure reserved ' + slot.shape} style={style}>
@@ -328,13 +353,15 @@ function Structure({ item, slot, frame, prior, focused, onSelect }) {
       <button
         type="button"
         className="structTitle"
+        title={item.name + ' · ' + item.type}
         onClick={() => onSelect(item.name)}
         aria-pressed={focused}
       >
         <span className="scalarName">{item.name}</span>
         <span className="kindTag">
-          {names[mode]}
-          {o && mode !== 'object' ? ' · ' + o.size : ''}
+          {mode === 'matrix'
+            ? dimensions(frame, o)
+            : names[mode] + (o && mode !== 'object' ? ' · ' + o.size : '')}
         </span>
         {badge && <em className={'varBadge ' + state}>{badge}</em>}
         {length < o?.size && <small>First {length} shown</small>}
@@ -347,6 +374,28 @@ function Structure({ item, slot, frame, prior, focused, onSelect }) {
         )}
       </div>
     </section>
+  )
+}
+
+function Flow({ view }) {
+  const { flow, returning } = view
+  return (
+    <div
+      className="flow"
+      role="group"
+      aria-label={flow.name ? 'Method flow' : flow.note ? 'Object reference' : 'Exception flow'}
+    >
+      {flow.nodes.map(([label, name], index) => (
+        <React.Fragment key={index}>
+          {index > 0 && <ArrowRight size={18} aria-hidden="true" />}
+          <div title={name}>
+            <small>{label}</small>
+            <strong>{name}</strong>
+          </div>
+        </React.Fragment>
+      ))}
+      {returning && <span>↩ Returned</span>}
+    </div>
   )
 }
 
@@ -368,20 +417,28 @@ export default function Diagram({ frame, memory, selected, onSelect, printed }) 
   return (
     <div className="canvas" ref={ref}>
       {!memory?.slots.length ? (
-        <Empty
-          text={
-            !frame
-              ? 'Press Debug to begin at step 1.'
-              : printed
-                ? 'This line writes to Output.'
-                : 'No variables on this step.'
-          }
-        />
+        memory?.flow ? null : (
+          <Empty
+            text={
+              !frame
+                ? 'Press Debug to begin at step 1.'
+                : printed
+                  ? 'This line writes to Output.'
+                  : 'No variables on this step.'
+            }
+          />
+        )
       ) : (
         <div className="scopeTray" role="group" aria-label="Variables in memory">
           {memory.slots.map(({ item, slot }) => {
             if (!item && slot.shape === 'box')
-              return <div key={slot.name} className="scalar reserved" aria-hidden="true" />
+              return (
+                <div
+                  key={slot.name}
+                  className={'scalar reserved' + (slot.wide ? ' wide' : '')}
+                  aria-hidden="true"
+                />
+              )
             const Component = slot.shape === 'box' ? ScalarBox : Structure
             return (
               <Component
@@ -397,6 +454,7 @@ export default function Diagram({ frame, memory, selected, onSelect, printed }) 
           })}
         </div>
       )}
+      {memory?.flow && <Flow view={memory} />}
     </div>
   )
 }

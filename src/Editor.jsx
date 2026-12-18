@@ -22,20 +22,20 @@ import { java } from '@codemirror/lang-java'
 import { tags } from '@lezer/highlight'
 
 const colors = HighlightStyle.define([
-  { tag: [tags.keyword, tags.modifier, tags.controlKeyword], color: '#b8a4d2' },
-  { tag: [tags.typeName, tags.className, tags.standard(tags.name)], color: '#91b9d2' },
+  { tag: [tags.keyword, tags.modifier, tags.controlKeyword], color: '#c399ff' },
+  { tag: [tags.typeName, tags.className, tags.standard(tags.name)], color: '#b0b5ff' },
   {
     tag: [
       tags.function(tags.variableName),
       tags.function(tags.propertyName),
       tags.definition(tags.propertyName),
     ],
-    color: '#add6be',
+    color: '#e6d7ff',
   },
-  { tag: [tags.number, tags.bool, tags.null], color: '#d9b18b' },
-  { tag: [tags.string, tags.character], color: '#c5ca99' },
-  { tag: [tags.comment], color: '#82888c', fontStyle: 'italic' },
-  { tag: [tags.punctuation, tags.operator], color: '#9da5ad' },
+  { tag: [tags.number, tags.bool, tags.null], color: '#f7c972' },
+  { tag: [tags.string, tags.character], color: '#ead4a4' },
+  { tag: [tags.comment], color: '#91879d', fontStyle: 'italic' },
+  { tag: [tags.punctuation, tags.operator], color: '#c0b7d0' },
 ])
 const mark = StateEffect.define()
 const activeLine = StateField.define({

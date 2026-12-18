@@ -10,8 +10,46 @@ final class __SW {
     private static StringBuilder b;
     private static int budget;
 
-    static void enter(String method) { calls.add(method); }
-    static void exit() { calls.remove(calls.size()-1); }
+    // Mark the statement before evaluating it so a throwing operation or a nested
+    // call can refer to the caller even when it never reaches its trailing hit.
+    private static int current = -1;
+    private static final java.util.ArrayList<Integer> origins = new java.util.ArrayList<>();
+    static boolean mark(int site) { current = site; return true; }
+    static void enter(String method) { origins.add(current); calls.add(method); }
+    static void exit() { current = origins.remove(origins.size()-1); calls.remove(calls.size()-1); }
+
+    // Explicit Java checks let catch and finally handle operations that would
+    // otherwise trap in the WebAssembly runtime before Java can catch them.
+    static <T> T receiver(T value) {
+        if(value == null) throw new NullPointerException();
+        return value;
+    }
+    static int index(Object array, int index) {
+        if(array == null) throw new NullPointerException();
+        int size;
+        if(array instanceof Object[] a) size=a.length;
+        /* ARRAY_LENGTHS */
+        else return index;
+        if(index<0 || index>=size)
+            throw new ArrayIndexOutOfBoundsException("Index "+index+" out of bounds for length "+size);
+        return index;
+    }
+    /* DIVISION_CHECKS */
+    // Preserve the original throw site while unwinding through other methods
+    // or executing a finally block. A rethrow after catch starts a new path.
+    private static Throwable pending;
+    private static int origin;
+    static void failed(Throwable error) {
+        if (pending != error) {
+            pending = error;
+            origin = current;
+            if (origin >= 0) record(origin, "fault", new Object[0], error);
+        }
+    }
+    static void problem(int site, String action, Object[] vars, Throwable error) {
+        record(site, action, vars, error);
+        pending = null;
+    }
 
     static boolean test(boolean result, int line, Object[] vars) {
         hit(line, result ? "true" : "false", vars);
@@ -19,6 +57,9 @@ final class __SW {
     }
 
     static void hit(int line, String action, Object[] vars) {
+        record(line, action, vars, null);
+    }
+    private static void record(int line,String action,Object[] vars,Throwable error) {
         if (steps >= 800 || spent >= 1400000) {
             if (steps != -1) {
                 System.out.println("__SW_TOKEN__limit");
@@ -63,7 +104,18 @@ final class __SW {
                 if (msg == null) b.append("");
             }
         }
-        b.append("]]");
+        b.append(']');
+        if(error!=null) {
+            b.append(",[").append(pending == error ? origin : current).append(',');
+            quote(error.getClass().getSimpleName());
+            b.append(',');
+            String message = error.getMessage();
+            quote(message == null ? "" : message);
+            b.append(']');
+        } else if("call".equals(action)) {
+            b.append(',').append(current);
+        }
+        b.append(']');
         spent += b.length();
         System.out.println("__SW_TOKEN__" + b.toString());
         heap.clear();

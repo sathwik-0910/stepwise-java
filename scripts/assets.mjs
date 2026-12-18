@@ -16,12 +16,17 @@ for (const [channel, buffer] of [
   if (!worker.includes(start + buffer + '+=String.fromCharCode(T&65535)')) {
     throw new Error('Review output limits after updating the Java runtime.')
   }
+  // Merge program stdout and stderr in write order, before trace decoding.
+  // The runtime still returns compiler diagnostics and VM failures separately.
   worker = worker.replace(
-    start,
-    start + 'if(' + buffer + '.length>=2097152)throw Error("Program exceeded the output limit.");',
+    start + buffer + '+=',
+    start + 'if(c.length>=2097152)throw Error("Program exceeded the output limit.");c+=',
   )
 }
-writeFileSync(workerPath, '// Stepwise change: limit each console buffer to 2 Mi characters.\n' + worker)
+writeFileSync(
+  workerPath,
+  '// Stepwise change: merge output streams and limit to 2 Mi characters.\n' + worker,
+)
 for (const file of ['LICENSE', 'THIRD-PARTY-NOTICES.md']) {
   cpSync(source + '/' + file, dest + '/' + file)
 }

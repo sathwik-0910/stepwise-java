@@ -82,6 +82,7 @@ export function instrument(source, recorder, token, wrapped = false) {
     const code = text(expression).trim()
     return sites.push({ line: line(n), code: code.slice(0, 400), scope: [...loops], phase }) - 1
   }
+  const mark = (n) => '__SW.mark(' + site(n) + ');'
   const hit = (n, event, env, phase = '') =>
     '__SW.hit(' + site(n, phase) + ',"' + event + '",' + vars(env) + ');'
   function bind(env, decl, all = false) {
@@ -110,8 +111,10 @@ export function instrument(source, recorder, token, wrapped = false) {
   function condition(n, part, env, phase = '') {
     if (!part || /\binstanceof\b/.test(text(part)) || (phase && /^\(?\s*true\s*\)?$/.test(text(part))))
       return false
-    insert(part.from, '(__SW.test(')
-    insert(part.to, ',' + site(n, phase, part) + ',' + vars(env) + '))')
+    const id = site(n, phase, part)
+    insert(part.from, '(__SW.test(__SW.mark(' + id + ') && (')
+    guards(part, env)
+    insert(part.to, '),' + id + ',' + vars(env) + '))')
     return true
   }
 
@@ -134,8 +137,56 @@ export function instrument(source, recorder, token, wrapped = false) {
     }
     if (n.name !== 'ClassBody') children(n).forEach(lambdaBodies)
   }
+  function guards(n, env) {
+    if (!n || ['ClassBody', 'LambdaExpression', 'Block'].includes(n.name)) return
+    const parts = children(n).filter((c) => !c.name.endsWith('Comment'))
+    const [lhs, op, rhs] = parts
+    if (
+      n.name === 'BinaryExpression' &&
+      ['/', '%'].includes(text(op)) &&
+      rhs &&
+      !/^[1-9]\d*[lL]?$/.test(text(rhs))
+    ) {
+      // Java overload resolution preserves float/double IEEE division. Replacing
+      // the operator with a comma evaluates each operand just once, in order.
+      insert(n.from, text(op) === '/' ? '__SW.div(' : '__SW.rem(')
+      guards(lhs, env)
+      insert(op.from, ',', op.to)
+      guards(rhs, env)
+      insert(n.to, ')')
+      return
+    }
+    if (n.name === 'ArrayAccess' && rhs && /^[\w$]+(?:\s*\[\s*[\w$]+\s*\])*$/.test(text(lhs))) {
+      // Do not repeat a side-effecting receiver such as rows[i++] or getArray().
+      guards(lhs, env)
+      insert(rhs.from, '__SW.index(' + text(lhs) + ',')
+      guards(rhs, env)
+      insert(rhs.to, ')')
+      return
+    }
+    if (
+      (n.name === 'MethodInvocation' || n.name === 'FieldAccess') &&
+      lhs?.name === 'Identifier' &&
+      env.has(text(lhs)) &&
+      text(op) === '.' &&
+      (n.name !== 'MethodInvocation' ||
+        (parts.at(-1).getChild(')') && children(parts.at(-1)).length === 2))
+    ) {
+      insert(lhs.from, '__SW.receiver(')
+      insert(lhs.to, ')')
+    }
+    for (const child of parts) guards(child, env)
+  }
   function statement(n, env) {
     const kids = children(n).filter((c) => !c.name.endsWith('Comment'))
+    if (
+      ['ExpressionStatement', 'LocalVariableDeclaration', 'ThrowStatement', 'ReturnStatement'].includes(
+        n.name,
+      )
+    ) {
+      insert(n.from, mark(n))
+      guards(n, env)
+    }
     switch (n.name) {
       case 'LocalVariableDeclaration':
         lambdaBodies(n)
@@ -198,12 +249,24 @@ export function instrument(source, recorder, token, wrapped = false) {
       case 'TryWithResourcesStatement':
       case 'SynchronizedStatement':
         for (const part of kids) {
-          if (part.name === 'Block') block(part, env)
-          else if (part.name === 'CatchClause' || part.name === 'FinallyClause') {
+          if (part.name === 'Block') {
+            if (n.name === 'SynchronizedStatement') block(part, env)
+            else {
+              block(part, env, hit(n, 'try', env) + 'try{')
+              insert(
+                part.to - 1,
+                '}catch(Throwable __swCaught){__SW.failed(__swCaught);throw __swCaught;}',
+              )
+            }
+          } else if (part.name === 'CatchClause' || part.name === 'FinallyClause') {
             const scope = new Map(env)
             const param = part.getChild('CatchFormalParameter')
-            if (param) bind(scope, param, true)
-            block(part.getChild('Block'), scope)
+            const key = text(def(param))
+            if (key) scope.set(key, { type: text(param.getChild('CatchType')), expr: key, ready: true })
+            const prefix = key
+              ? '__SW.problem(' + site(part) + ',"catch",' + vars(scope) + ',' + key + ');'
+              : hit(part, 'finally', scope)
+            block(part.getChild('Block'), scope, prefix)
           }
         }
         break
@@ -262,17 +325,54 @@ export function instrument(source, recorder, token, wrapped = false) {
       for (const arg of children(params).filter((c) => c.name.endsWith('Parameter'))) {
         if (fn !== 'main' || text(def(arg)) !== 'args') bind(env, arg, true)
       }
+      const entry = fn === 'main' && /\bstatic\b/.test(text(method.getChild('Modifiers')))
+      const start = site(def(method), '', method)
+      sites[start].owner = text(def(cls))
+      sites[start].constructorCall = method.name === 'ConstructorDeclaration'
       insert(
         b.getChild('ExplicitConstructorInvocation')?.to ?? b.from + 1,
-        '__SW.enter("' + fn + '");try{' + (fn === 'main' ? '' : hit(method, 'call', env)),
+        '__SW.enter("' +
+          fn +
+          '");try{' +
+          (entry ? '' : '__SW.hit(' + start + ',"call",' + vars(env) + ');'),
       )
       children(b).forEach((s) => statement(s, env))
-      insert(b.to - 1, '}finally{__SW.exit();}')
+      const uncaught = entry ? '__SW.problem(' + start + ',"uncaught",new Object[0],__swFailure);' : ''
+      const report =
+        'catch(Throwable __swFailure){__SW.failed(__swFailure);' + uncaught + 'throw __swFailure;}'
+      insert(b.to - 1, '}' + report + 'finally{__SW.exit();}')
     }
     children(body).filter(classLike).forEach(visitClass)
   }
   top.forEach(visitClass)
-  const arrayReaders = ['int', 'long', 'byte', 'short', 'float', 'double', 'boolean', 'char']
+  const primitives = ['int', 'long', 'byte', 'short', 'float', 'double', 'boolean', 'char']
+  const lengths = primitives
+    .map((t) => 'else if(array instanceof ' + t + '[] a) size=a.length;')
+    .join('\n')
+  const divisions = ['int', 'long', 'float', 'double']
+    .flatMap((t) =>
+      ['div', 'rem'].map((op) => {
+        const check =
+          t === 'int' || t === 'long' ? 'if(b==0)throw new ArithmeticException("/ by zero");' : ''
+        return (
+          'static ' +
+          t +
+          ' ' +
+          op +
+          '(' +
+          t +
+          ' a,' +
+          t +
+          ' b){' +
+          check +
+          'return a' +
+          (op === 'div' ? '/' : '%') +
+          'b;}'
+        )
+      }),
+    )
+    .join('\n')
+  const arrayReaders = primitives
     .map(
       (type) =>
         'else if(obj instanceof ' +
@@ -282,6 +382,8 @@ export function instrument(source, recorder, token, wrapped = false) {
     )
     .join('\n')
   const runtime = recorder
+    .replace('/* ARRAY_LENGTHS */', lengths)
+    .replace('/* DIVISION_CHECKS */', divisions)
     .replace('/* PRIMITIVE_ARRAYS */', arrayReaders)
     .replaceAll('__SW_TOKEN__', token)
   return { mainClass, sites, plain: apply(naked), debug: apply([...naked, ...edits]) + '\n' + runtime }
@@ -301,10 +403,33 @@ export function decode(stdout, token, sites = []) {
     const data = chunk.slice(0, end).trim()
     if (data === 'limit') limited = true
     else {
-      const [id, action, calls, variables, heap] = JSON.parse(data)
-      const location = sites[id] || { line: id }
+      const [id, action, calls, variables, heap, detail] = JSON.parse(data)
+      const location = { ...(sites[id] || { line: id }) }
+      if (action === 'call' && sites[detail]) {
+        location.caller = { line: sites[detail].line, code: sites[detail].code }
+      }
+      if (Array.isArray(detail)) {
+        const [at, type, message] = detail
+        location.fault = { type, message, line: sites[at]?.line, code: sites[at]?.code }
+        if (action === 'uncaught' && sites[at]) Object.assign(location, sites[at])
+      }
       const vars = variables.map(([name, type, value]) => ({ name, type, value }))
-      frames.push({ ...location, action, calls, vars, heap, outputLength: output.length })
+      // An operation that throws has no post-statement snapshot. Keep the
+      // last values seen in this scope while highlighting the failed line.
+      const last = frames.at(-1)
+      if (action === 'fault' && last?.action === 'throw' && last.code === location.code)
+        last.fault = location.fault
+      else {
+        const before = action === 'fault' && last?.calls.length === calls.length ? last : null
+        frames.push({
+          ...location,
+          action,
+          calls,
+          vars: before?.vars ?? vars,
+          heap: before?.heap ?? heap,
+          outputLength: output.length,
+        })
+      }
     }
     output += chunk.slice(end + 1)
   }
